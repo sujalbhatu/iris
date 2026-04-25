@@ -2,8 +2,9 @@ import os
 import argparse
 import scipy.io as sio
 from multiprocessing import freeze_support
-from utils.extractandenconding import extractFeature, HammingDistance
+from utils.dl_extraction import IrisFeatureExtractor, compute_cosine_distance
 
+dl_extractor = IrisFeatureExtractor('resnet50')
 TEMPLATE_DIR = "templates/users"
 
 def authenticate(user_id, image_path):
@@ -12,23 +13,20 @@ def authenticate(user_id, image_path):
     if not os.path.exists(template_path):
         return {"status": "User not registered", "score": None}
 
-    print("[🔍] Extracting features...")
-    probe_template, probe_mask, _ = extractFeature(
-        image_path, multiprocess=False
-    )
+    print("[🔍] Extracting DL features...")
+    probe_embedding = dl_extractor.extract_embedding(image_path)
+    
+    if probe_embedding is None:
+        return {"status": "Feature Extraction Failed", "score": None}
 
     data = sio.loadmat(template_path)
-    ref_template = data["template"]
-    ref_mask = data["mask"]
+    ref_embedding = data["embedding_vector"][0]
 
-    score = HammingDistance(
-        probe_template, probe_mask,
-        ref_template, ref_mask
-    )
+    score = compute_cosine_distance(probe_embedding, ref_embedding)
 
-    print(f"[📏] Hamming Distance: {score:.4f}")
+    print(f"[📏] Cosine Distance: {score:.4f}")
 
-    threshold = 0.37
+    threshold = 0.25
     if score < threshold:
         return {"status": "Authenticated", "score": score}
     else:

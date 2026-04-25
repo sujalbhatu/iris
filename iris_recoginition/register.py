@@ -2,14 +2,17 @@ import os
 import numpy as np
 from scipy.io import savemat
 from multiprocessing import freeze_support
-from utils.extractandenconding import extractFeature
+from utils.dl_extraction import IrisFeatureExtractor
+import torch.nn.functional as F
+import torch
 
+dl_extractor = IrisFeatureExtractor('resnet50')
 
 def register_user(user_id, image_paths, template_dir="templates/users"):
     if len(image_paths) == 0:
         raise ValueError("❌ No image paths provided")
 
-    templates, masks = [], []
+    embeddings = []
 
     for img in image_paths:
         if not os.path.exists(img):
@@ -17,30 +20,30 @@ def register_user(user_id, image_paths, template_dir="templates/users"):
             continue
 
         print(f"[INFO] Processing {img}")
-        template, mask, _ = extractFeature(
-            img,
-            multiprocess=False  # 🔥 Windows safe
-        )
+        embedding = dl_extractor.extract_embedding(img)
+        if embedding is not None:
+            embeddings.append(embedding)
 
-        templates.append(template)
-        masks.append(mask)
-
-    if len(templates) == 0:
+    if len(embeddings) == 0:
         raise RuntimeError("❌ No valid images processed")
 
-    # 🔐 Bitwise majority voting fusion
-    final_template = (np.sum(templates, axis=0) >= len(templates)/2).astype(int)
-    final_mask = (np.sum(masks, axis=0) >= len(masks)/2).astype(int)
+    # 🔐 Average embedding fusion
+    stacked_embeddings = np.stack(embeddings, axis=0)
+    mean_embedding = np.mean(stacked_embeddings, axis=0)
+    
+    # L2-normalize
+    fused_embedding_tensor = torch.from_numpy(mean_embedding).float()
+    normalized_fused_embedding = F.normalize(fused_embedding_tensor, p=2, dim=0)
+    final_embedding = normalized_fused_embedding.numpy()
 
     os.makedirs(template_dir, exist_ok=True)
     save_path = os.path.join(template_dir, f"{user_id}.mat")
 
     savemat(save_path, {
-        "template": final_template,
-        "mask": final_mask
+        "embedding_vector": final_embedding
     })
 
-    print(f"[✔] USER {user_id} REGISTERED using {len(templates)} images")
+    print(f"[✔] USER {user_id} REGISTERED using {len(embeddings)} images")
 
 
 # =====================

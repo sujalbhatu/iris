@@ -11,13 +11,20 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TimeElapsedColumn, TimeRemainingColumn
 from rich import box
 
-# Import your existing functions
+# Import your existing functions and new DL extractor
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'iris_recoginition'))
 from iris_recoginition.utils.extractandenconding import extractFeature, HammingDistance
+from iris_recoginition.utils.dl_extraction import IrisFeatureExtractor, compute_cosine_distance
 
 console = Console()
 
-THRESHOLD = 0.47
+# Instantiate the DL feature extractor
+console.print("[bold cyan]Initializing Deep Learning Model (ResNet50)...[/bold cyan]")
+dl_extractor = IrisFeatureExtractor('resnet50')
+
+# Threshold for Cosine Distance (0 is identical, 2 is completely opposite)
+# Usually around 0.2 to 0.4 for ResNet embeddings
+THRESHOLD = 0.25
 IMPOSTOR_USERS_SAMPLE = 30
 
 VALID_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.bmp', '.tiff'}
@@ -31,11 +38,14 @@ def extract_and_cache(img_path):
     """Extract features and cache them"""
     if img_path not in feature_cache:
         try:
-            t, m, _ = extractFeature(img_path)
-            feature_cache[img_path] = (t, m)
-        except Exception:
+            # Use Deep Learning Extractor
+            emb = dl_extractor.extract_embedding(img_path)
+            if emb is None:
+                raise ValueError("Failed to extract embedding")
+            feature_cache[img_path] = emb
+        except Exception as e:
             feature_cache[img_path] = None
-            console.print(f"[red]Error extracting: {img_path}[/red]")
+            console.print(f"[red]Error extracting {img_path}: {e}[/red]")
             return None
     return feature_cache[img_path]
 
@@ -190,10 +200,10 @@ def evaluate_user(user_id, enrollment_imgs, test_imgs, impostor_users_list, gen_
         if not test_features:
             continue
 
-        test_template, test_mask = test_features
+        test_template = test_features
         distances = [
-            HammingDistance(test_template, test_mask, et, em)
-            for et, em in enrollment_templates
+            compute_cosine_distance(test_template, et)
+            for et in enrollment_templates
         ]
 
         min_distance = min(distances)
@@ -212,10 +222,10 @@ def evaluate_user(user_id, enrollment_imgs, test_imgs, impostor_users_list, gen_
             if not test_features:
                 continue
 
-            test_template, test_mask = test_features
+            test_template = test_features
             distances = [
-                HammingDistance(test_template, test_mask, et, em)
-                for et, em in enrollment_templates
+                compute_cosine_distance(test_template, et)
+                for et in enrollment_templates
             ]
 
             min_distance = min(distances)
